@@ -1,0 +1,49 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My Strong 2 V4</title>
+<style>body{font-family:Arial;background:#0f172a;color:#fff;padding:14px}input,button{width:100%;padding:14px;margin:6px 0;border-radius:10px;border:none;font-size:16px;box-sizing:border-box}button{background:#22c55e;font-weight:bold}.card{background:#fff;color:#000;padding:12px;border-radius:12px;margin:10px 0}.strong{background:#facc15;color:#000;padding:14px;border-radius:14px;margin:10px 0}</style></head>
+<body><h2>My Strong 2 V4</h2>
+<input id="key" type="password" placeholder="Paste football-data key">
+<input id="date" type="date">
+<button onclick="localStorage.setItem('fdkey',key.value.trim());alert('Saved')">SAVE KEY</button>
+<button onclick="getGames()">GET STRONG 2</button>
+<div id="out"></div>
+<script>
+date.value=new Date().toISOString().slice(0,10);
+key.value=localStorage.getItem("fdkey")||"";
+async function api(path){
+ let r=await fetch("/api/proxy?path="+encodeURIComponent(path),{headers:{"X-Auth-Token":key.value.trim()}});
+ let data=await r.json();
+ if(!r.ok) throw new Error("API "+r.status+" "+JSON.stringify(data).slice(0,200));
+ return data;
+}
+function pickMarket(h,a){
+ let hg=h.goalsFor/Math.max(h.playedGames,1),ha=h.goalsAgainst/Math.max(h.playedGames,1);
+ let ag=a.goalsFor/Math.max(a.playedGames,1),aa=a.goalsAgainst/Math.max(a.playedGames,1);
+ let exp=(hg+aa)/2+(ag+ha)/2;
+ let gg=Math.min(85,Math.round(((hg+aa)/2)*35+((ag+ha)/2)*35));
+ let diff=h.points/Math.max(h.playedGames,1)-a.points/Math.max(a.playedGames,1);
+ let homeWin=Math.max(15,Math.min(75,Math.round(42+diff*18)));
+ let awayWin=Math.max(10,Math.min(70,Math.round(32-diff*18)));
+ let draw=Math.max(15,100-homeWin-awayWin);
+ let m=[{pick:"OVER 2.5",pct:Math.min(85,Math.round(exp*28)),min:65},
+ {pick:"GG YES",pct:gg,min:65},{pick:"OVER 1.5",pct:Math.min(92,Math.round(exp*38)),min:78},
+ {pick:"1X DOUBLE CHANCE",pct:homeWin+draw,min:72},
+ {pick:"X2 DOUBLE CHANCE",pct:awayWin+draw,min:72}]
+ .filter(x=>x.pct>=x.min).sort((x,y)=>y.pct-x.pct);
+ return m[0]||null;
+}
+async function getGames(){
+ out.innerHTML="Loading...";
+ try{
+  let data=await api(`matches?dateFrom=${date.value}&dateTo=${date.value}`);
+  let games=data.matches.filter(m=>m.status!="FINISHED");
+  if(!games.length){out.innerHTML="No upcoming free games today. Try tomorrow.";return}
+  let comps=[...new Set(games.map(m=>m.competition.code))].slice(0,4),table={};
+  for(let c of comps){try{let s=await api(`competitions/${c}/standings`);s.standings[0].table.forEach(t=>table[t.team.id]=t)}catch(e){}}
+  let picks=games.map(m=>{let h=table[m.homeTeam.id],a=table[m.awayTeam.id];if(!h||!a)return null;let market=pickMarket(h,a);return market?{m,market}:null}).filter(Boolean).sort((x,y)=>y.market.pct-x.market.pct);
+  let strong=[],used=new Set();
+  for(let p of picks){if(used.has(p.market.pick))continue;strong.push(p);used.add(p.market.pick);if(strong.length==2)break}
+  out.innerHTML=(strong.length?`<div class="strong"><b>STRONG ${strong.length}</b>`+strong.map(p=>`<div class="card"><b>${p.m.homeTeam.name} vs ${p.m.awayTeam.name}</b><br>${p.m.competition.name}<br><b>${p.market.pick} - ${p.market.pct}%</b></div>`).join("")+"</div>":"No strong game today.")+"<h3>All Games</h3>"+games.map(m=>`<div class="card"><b>${m.homeTeam.name} vs ${m.awayTeam.name}</b><br>${m.competition.name} - ${m.status}</div>`).join("");
+ }catch(e){out.innerHTML="ERROR: "+e.message}
+}
+</script></body></html>
