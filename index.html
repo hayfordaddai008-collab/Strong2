@@ -11,7 +11,7 @@
 date.value=new Date().toISOString().slice(0,10);
 key.value=localStorage.getItem("fdkey")||"";
 async function api(path){
- let r=await fetch("/api/proxy?path="+encodeURIComponent(path)+"&key="+encodeURIComponent(key.value));
+ let r=await fetch("/api/proxy?path="+encodeURIComponent(path),{headers:{"X-Auth-Token":key.value}});
  let data=await r.json();
  if(!r.ok) throw new Error("API "+r.status+" "+JSON.stringify(data));
  return data;
