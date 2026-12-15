@@ -3,36 +3,42 @@
 <style>body{font-family:Arial;background:#0f172a;color:#fff;padding:16px}input,button{width:100%;padding:12px;margin:6px 0;border-radius:8px;border:0;font-size:16px}button{background:#22c55e;font-weight:bold}.small{background:#334155;color:#fff}.card{background:#1e293b;padding:12px;margin:10px 0;border-radius:10px}</style></head>
 <body><h2>My Strong 2</h2>
 <div id="keyBox">
-<input id="key" type="password" placeholder="football-data.org API token">
-<button onclick="saveKey()">SAVE KEY</button>
+<input id="key" type="password" placeholder="football-data.org token">
+<input id="key2" type="password" placeholder="API-Football key">
+<button onclick="saveKeys()">SAVE KEYS</button>
 </div>
-<button id="changeBtn" class="small" onclick="keyBox.style.display='block';changeBtn.style.display='none'" style="display:none">Change Key</button>
+<button id="changeBtn" class="small" onclick="keyBox.style.display='block';changeBtn.style.display='none'" style="display:none">Change Keys</button>
 <input id="date" type="date">
 <button onclick="getGames()">GET STRONG 2</button>
 <div id="out"></div>
 <script>
 date.value=new Date().toISOString().slice(0,10);
 key.value=localStorage.getItem("fdkey")||"";
-if(key.value){keyBox.style.display="none";changeBtn.style.display="block";}
-function saveKey(){
+key2.value=localStorage.getItem("afkey")||"";
+if(key.value&&key2.value){keyBox.style.display="none";changeBtn.style.display="block";}
+function saveKeys(){
  localStorage.setItem("fdkey",key.value);
+ localStorage.setItem("afkey",key2.value);
  keyBox.style.display="none";changeBtn.style.display="block";
- alert("Key saved, box don hide");
+ alert("Keys saved, box don hide");
 }
 async function api(path){
  let r=await fetch("/api/proxy?path="+encodeURIComponent(path),{headers:{"X-Auth-Token":key.value}});
  let data=await r.json();
- if(!r.ok) throw new Error("API "+r.status+" "+JSON.stringify(data));
+ if(!r.ok) throw new Error("football-data "+r.status);
  return data;
 }
-function addDays(d,n){let x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.toISOString().slice(0,10);}
-function pickMarket(h,a){
- let hg=h.goalsFor/Math.max(h.playedGames,1), ag=a.goalsFor/Math.max(a.playedGames,1);
- let hc=h.goalsAgainst/Math.max(h.playedGames,1), ac=a.goalsAgainst/Math.max(a.playedGames,1);
- let exp=(hg+ac)/2+(ag+hc)/2;
- return {market:exp>=2.8?"Over 2.5 Goals":"Over 1.5 Goals",score:exp};
+async function api2(path){
+ let r=await fetch("https://v3.football.api-sports.io/"+path,{headers:{"x-apisports-key":key2.value}});
+ let data=await r.json();
+ if(data.errors&&Object.keys(data.errors).length) throw new Error(JSON.stringify(data.errors));
+ return data.response||[];
 }
-async function picksFor(d){
+function addDays(d,n){let x=new Date(d+"T12:00:00");x.setDate(x.getDate()+n);return x.toISOString().slice(0,10);}
+function show(top,d,src){
+ out.innerHTML="<p>Strong 2 for <b>"+d+"</b><br>"+src+"</p>"+top.map((p,j)=>`<div class="card"><b>${j+1}. ${p.home} vs ${p.away}</b><br>${p.league}<br>Pick: <b>${p.market}</b><br>Score: ${p.score.toFixed(2)}</div>`).join("");
+}
+async function picksFD(d){
  let data=await api("matches?date="+d);
  let games=(data.matches||[]).filter(m=>m.status!="FINISHED");
  if(!games.length) return [];
@@ -47,25 +53,47 @@ async function picksFor(d){
  }
  let picks=[];
  games.forEach(m=>{
-  let h=teams[m.homeTeam.id], a=teams[m.awayTeam.id];
-  if(!h||!a) return;
-  let p=pickMarket(h,a);
-  picks.push({home:m.homeTeam.name,away:m.awayTeam.name,league:m.competition.name,market:p.market,score:p.score});
+  let h=teams[m.homeTeam.id],a=teams[m.awayTeam.id];
+  if(!h||!a)return;
+  let exp=((h.goalsFor/Math.max(h.playedGames,1)+a.goalsAgainst/Math.max(a.playedGames,1))/2)+((a.goalsFor/Math.max(a.playedGames,1)+h.goalsAgainst/Math.max(h.playedGames,1))/2);
+  picks.push({home:m.homeTeam.name,away:m.awayTeam.name,league:m.competition.name,market:exp>=2.8?"Over 2.5 Goals":"Over 1.5 Goals",score:exp});
  });
+ return picks.sort((x,y)=>y.score-x.score).slice(0,2);
+}
+async function picksAF(d){
+ let fixtures=await api2("fixtures?date="+d);
+ let bad=/women|femenil|feminine|frauen|dames|friendl|youth|reserve|U17|U19|U20|U21|U23|\sW$/i;
+ fixtures=fixtures.filter(f=>f.fixture.status.short=="NS"&&!bad.test(f.league.name)&&!bad.test(f.teams.home.name)&&!bad.test(f.teams.away.name));
+ let picks=[];
+ for(let f of fixtures.slice(0,15)){
+  try{
+   let pr=await api2("predictions?fixture="+f.fixture.id);
+   let p=pr[0]?.predictions; if(!p)continue;
+   let over=parseFloat(p.under_over)||0;
+   picks.push({home:f.teams.home.name,away:f.teams.away.name,league:f.league.name,market:over>=2.5?"Over 2.5 Goals":"Over 1.5 Goals",score:over});
+  }catch(e){}
+ }
  return picks.sort((x,y)=>y.score-x.score).slice(0,2);
 }
 async function getGames(){
  try{
   for(let i=0;i<7;i++){
    let d=addDays(date.value,i);
-   out.innerHTML="Checking "+d+"...";
-   let top=await picksFor(d);
-   if(top.length){
-    out.innerHTML="<p>Strong 2 for <b>"+d+"</b></p>"+top.map((p,j)=>`<div class="card"><b>${j+1}. ${p.home} vs ${p.away}</b><br>${p.league}<br>Pick: <b>${p.market}</b><br>Score: ${p.score.toFixed(2)}</div>`).join("");
-    return;
-   }
+   out.innerHTML="Checking football-data "+d+"...";
+   let top=await picksFD(d);
+   if(top.length){show(top,d,"Source: football-data");return;}
   }
-  out.innerHTML="No games found for next 7 days.";
- }catch(e){out.innerHTML="Error: "+e.message;}
+  out.innerHTML="Football-data no get, dey check API-Football...";
+  let top2=await picksAF(date.value);
+  if(top2.length){show(top2,date.value,"Source: API-Football backup");return;}
+  out.innerHTML="No strong games found.";
+ }catch(e){
+  try{
+   out.innerHTML="Dey try API-Football backup...";
+   let top2=await picksAF(date.value);
+   if(top2.length)show(top2,date.value,"Source: API-Football backup");
+   else out.innerHTML="No strong games found.";
+  }catch(e2){out.innerHTML="Error: "+e2.message;}
+ }
 }
 </script></body></html>
